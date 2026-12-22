@@ -157,6 +157,7 @@ Other fixes:
  - GBA Core: Fix booting into BIOS when skip BIOS is enabled
  - GBA Hardware: Fix loading states unconditionally overwriting GPIO memory
  - Qt: Fix clicking a submenu closing the macOS menu bar
+ - Qt: Fix audio muting after refocusing the window while fast forwarding
  - Updater: Fix rewriting folders and files on Windows (fixes mgba.io/i/3384)
  - Wii: Fix crash on loading large ZIP files (fixes mgba.io/i/3404)
 Misc:

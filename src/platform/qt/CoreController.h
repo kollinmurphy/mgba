@@ -330,7 +330,7 @@ private:
 	float m_fastForwardHeldRatio = -1.f;
 	float m_fpsTarget;
 
-	bool m_mute;
+	bool m_mute = false;
 
 	InputController* m_inputController = nullptr;
 	LogController* m_log = nullptr;

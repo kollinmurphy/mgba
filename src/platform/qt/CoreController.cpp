@@ -1415,6 +1415,7 @@ void CoreController::updateFastForward(bool isChange) {
 			m_threadContext.core->opts.volume = 0x100;
 		}
 		mCoreConfigGetBoolValue(&m_threadContext.core->config, "mute", &m_threadContext.core->opts.mute);
+		m_threadContext.core->opts.mute = m_threadContext.core->opts.mute || m_mute;
 		m_threadContext.impl->sync.fpsTarget = m_fpsTarget;
 		setSync(true);
 
