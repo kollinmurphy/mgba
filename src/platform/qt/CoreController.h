@@ -141,10 +141,14 @@ public:
 	void addFrameAction(std::function<void ()> callback);
 	uint64_t frameCounter() const { return m_frameCounter; }
 
+	void setROMPath(const QString& path) { m_romPath = path; }
+
 public slots:
 	void start();
 	void stop();
 	void reset();
+	// Reset, first re-reading the ROM from disk if it was opened from a plain file
+	void reloadAndReset();
 	void setPaused(bool paused);
 	void frameAdvance();
 	void setSync(bool enable);
@@ -264,8 +268,11 @@ private:
 	QString m_savePath;
 
 	bool m_patched = false;
-	bool m_preload = true;
 	bool m_saveBlocked = false;
+
+	QString m_romPath;
+	QString m_patchPath;
+	bool m_saveTemporary = false;
 
 	uint32_t m_crc32;
 	QString m_internalTitle;

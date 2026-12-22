@@ -80,6 +80,11 @@ CoreController* CoreManager::loadGame(const QString& path) {
 	if (!vf) {
 		// Open bare file
 		vf = VFileOpen(info.canonicalFilePath().toUtf8().constData(), O_RDONLY);
+		CoreController* cc = loadGame(vf, info.fileName(), dir.canonicalPath());
+		if (cc) {
+			cc->setROMPath(info.canonicalFilePath());
+		}
+		return cc;
 	}
 
 	if (!vf) {
@@ -134,11 +139,9 @@ CoreController* CoreManager::loadGame(VFile* vf, const QString& path, const QStr
 		mCoreLoadForeignConfig(core, m_config);
 	}
 
-	if (m_preload) {
-		mCorePreloadVF(core, vf);
-	} else {
-		core->loadROM(core, vf);
-	}
+	// Always preload: with a mapped file, rebuilding the ROM would change or
+	// truncate it underneath the running game
+	mCorePreloadVF(core, vf);
 
 	QByteArray bytes(path.toUtf8());
 	separatePath(bytes.constData(), nullptr, core->dirs.baseName, nullptr);

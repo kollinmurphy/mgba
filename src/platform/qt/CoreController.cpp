@@ -17,6 +17,7 @@
 #include <QMessageBox>
 #include <QMutexLocker>
 
+#include <mgba/core/rewind.h>
 #include <mgba/core/serialize.h>
 #include <mgba/core/version.h>
 #include <mgba/feature/video-logger.h>
@@ -308,7 +309,6 @@ void CoreController::loadConfig(ConfigController* config) {
 	m_fastForwardMute = config->getOption("fastForwardMute", false).toInt();
 	mCoreConfigCopyValue(&m_threadContext.core->config, config->config(), "volume");
 	mCoreConfigCopyValue(&m_threadContext.core->config, config->config(), "mute");
-	m_preload = config->getOption("preload", true).toInt();
 
 	QSize sizeBefore = screenDimensions();
 	m_activeBuffer.resize(256 * 224 * sizeof(mColor));
@@ -505,6 +505,87 @@ void CoreController::stop() {
 void CoreController::reset() {
 	m_crashSeen = false;
 	mCoreThreadReset(&m_threadContext);
+}
+
+void CoreController::reloadAndReset() {
+	if (m_romPath.isEmpty() || !hasStarted()) {
+		reset();
+		return;
+	}
+
+	// Copy the file into memory so that rebuilding it can't disturb the running game
+	VFile* rom = nullptr;
+	VFile* file = VFileDevice::open(m_romPath, O_RDONLY);
+	if (file) {
+		ssize_t size = file->size(file);
+		if (size > 0) {
+			QByteArray data(size, '\0');
+			if (file->read(file, data.data(), size) == size) {
+				rom = VFileMemChunk(data.constData(), size);
+			}
+		}
+		file->close(file);
+	}
+	if (rom && mCoreIsCompatible(rom) != m_threadContext.core->platform(m_threadContext.core)) {
+		rom->close(rom);
+		rom = nullptr;
+	}
+	if (!rom) {
+		LOG(QT, ERROR) << tr("Failed to reload game file: %1").arg(m_romPath);
+		emit statusPosted(tr("Could not reload ROM; reset with the old one"));
+		reset();
+		return;
+	}
+
+	{
+		// The core thread must be parked while the action list changes
+		Interrupter interrupter(this);
+		m_resetActions.append([this, rom]() {
+			mCore* core = m_threadContext.core;
+			// This also detaches the save file, so it has to be attached again below
+			if (!core->loadROM(core, rom)) {
+				rom->close(rom);
+				LOG(QT, ERROR) << tr("Failed to reload game file: %1").arg(m_romPath);
+				return;
+			}
+
+			if (!m_patchPath.isEmpty()) {
+				VFile* patch = VFileDevice::open(m_patchPath, O_RDONLY);
+				if (patch) {
+					core->loadPatch(core, patch);
+					patch->close(patch);
+				}
+			} else {
+				mCoreAutoloadPatch(core);
+			}
+
+			if (m_multiplayer) {
+				updatePlayerSave();
+			} else if (!m_savePath.isEmpty()) {
+				VFile* save = VFileDevice::open(m_savePath, m_saveTemporary ? O_RDONLY : O_RDWR);
+				bool ok = false;
+				if (save) {
+					ok = m_saveTemporary ? core->loadTemporarySave(core, save) : core->loadSave(core, save);
+					if (!ok) {
+						save->close(save);
+					}
+				}
+				if (!ok) {
+					LOG(QT, ERROR) << tr("Failed to open save file: %1").arg(m_savePath);
+				}
+			} else if (!mCoreAutoloadSave(core)) {
+				LOG(QT, ERROR) << tr("Failed to open save file; in-game saves cannot be updated.");
+			}
+
+			// Rewind history belongs to the old ROM
+			mCoreRewindContextDeinit(&m_threadContext.impl->rewind);
+			mCoreThreadRewindParamsChanged(&m_threadContext);
+
+			updateROMInfo();
+			core->reset(core);
+		});
+	}
+	reset();
 }
 
 void CoreController::setPaused(bool paused) {
@@ -840,6 +921,7 @@ void CoreController::loadSave(const QString& path, bool temporary) {
 			vf->close(vf);
 		} else {
 			m_savePath = path;
+			m_saveTemporary = temporary;
 		}
 	});
 	if (hasStarted()) {
@@ -859,6 +941,7 @@ void CoreController::loadSave(VFile* vf, bool temporary, const QString& path) {
 			vf->close(vf);
 		} else {
 			m_savePath = path;
+			m_saveTemporary = temporary;
 		}
 	});
 	if (hasStarted()) {
@@ -872,6 +955,7 @@ void CoreController::loadPatch(const QString& patchPath) {
 	if (patch) {
 		m_threadContext.core->loadPatch(m_threadContext.core, patch);
 		m_patched = true;
+		m_patchPath = patchPath;
 		patch->close(patch);
 		updateROMInfo();
 	}
@@ -890,11 +974,11 @@ void CoreController::replaceGame(const QString& path) {
 	QString fname = info.canonicalFilePath();
 	Interrupter interrupter(this);
 	mDirectorySetDetachBase(&m_threadContext.core->dirs);
-	if (m_preload) {
-		mCorePreloadFile(m_threadContext.core, fname.toUtf8().constData());
-	} else {
-		mCoreLoadFile(m_threadContext.core, fname.toUtf8().constData());
-	}
+	// Keep the ROM in memory so that rebuilding it can't disturb the running game
+	mCorePreloadFile(m_threadContext.core, fname.toUtf8().constData());
+	m_romPath = fname;
+	m_patchPath.clear();
+	m_savePath.clear();
 	// TODO: Make sure updating the path is handled properly by everything that calls path() and baseDirectory()
 	updateROMInfo();
 }
