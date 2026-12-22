@@ -9,6 +9,9 @@
 
 #include "ConfigController.h"
 #include "GBAApp.h"
+#ifdef Q_OS_MAC
+#include "MacMenu.h"
+#endif
 #include "Window.h"
 
 #include <mgba/core/version.h>
@@ -109,6 +112,10 @@ int main(int argc, char* argv[]) {
 #endif
 
 	GBAApp application(argc, argv, &configController);
+
+#ifdef Q_OS_MAC
+	fixMacSubmenuActions();
+#endif
 
 #ifndef Q_OS_MAC
 	QApplication::setWindowIcon(QIcon(":/res/mgba-256.png"));
