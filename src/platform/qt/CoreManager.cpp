@@ -77,14 +77,11 @@ CoreController* CoreManager::loadGame(const QString& path) {
 		}
 		archive->close(archive);
 	}
+	bool bareFile = false;
 	if (!vf) {
 		// Open bare file
 		vf = VFileOpen(info.canonicalFilePath().toUtf8().constData(), O_RDONLY);
-		CoreController* cc = loadGame(vf, info.fileName(), dir.canonicalPath());
-		if (cc) {
-			cc->setROMPath(info.canonicalFilePath());
-		}
-		return cc;
+		bareFile = true;
 	}
 
 	if (!vf) {
@@ -117,7 +114,11 @@ CoreController* CoreManager::loadGame(const QString& path) {
 		}
 	}
 
-	return loadGame(vf, info.fileName(), dir.canonicalPath());
+	CoreController* cc = loadGame(vf, info.fileName(), dir.canonicalPath());
+	if (cc && bareFile) {
+		cc->setROMPath(info.canonicalFilePath());
+	}
+	return cc;
 }
 
 CoreController* CoreManager::loadGame(VFile* vf, const QString& path, const QString& base) {
